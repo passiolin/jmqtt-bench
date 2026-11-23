@@ -95,4 +95,4 @@ func scanNumAfter(b []byte, key string) (int64, bool) {
 }
 
 // 下行回显的 JSON 记录构造见 internal/backend 的 downlinkRecord:
-// value = {"topic","qos","payload"(base64)}, 零 header。
+// value = {"topic","qos","payload"(UTF-8 文本)}, 零 header。

@@ -1,8 +1,8 @@
 // Package backend 模拟后台: 消费 Kafka 上行 → 记录时延/丢失/重复 → 逐条回显到 downlink。
 // 与 broker 的契约(见 broker ClusterRecords):
-//   - 上行 value = JSON {username,topic,timestamp,qos,payload(base64),node,clientid},
+//   - 上行 value = JSON {username,topic,timestamp,qos,payload(UTF-8 文本),node,clientid},
 //     零 header; 设备信封在 payload 里(ParseHeader), 时间戳读 record.Timestamp
-//   - 下行 value = JSON {topic,qos,payload(base64)}, 零 header;
+//   - 下行 value = JSON {topic,qos,payload(UTF-8 文本)}, 零 header;
 //     key 仅用于分区(取 deviceId)
 package backend
 
@@ -202,13 +202,13 @@ func (r *Runner) process(lastSeq map[string]uint32, buf *[]byte, producer *kgo.C
 	if rec.Timestamp.Before(r.plans[0].StartAt.Add(-2 * time.Second)) {
 		return
 	}
-	// 上行 JSON 契约: {"topic","qos","payload"(base64),...}, payload 内是设备信封
+	// 上行 JSON 契约: {"topic","qos","payload"(UTF-8 文本),...}, payload 内是设备信封
 	up, ok := decodeUplink(rec)
 	if !ok {
 		r.curPtr.Load().Bad.Add(1)
 		return
 	}
-	did, seq, t0, ok := proto.ParseHeader(up.Payload)
+	did, seq, t0, ok := proto.ParseHeader([]byte(up.Payload))
 	if !ok {
 		r.curPtr.Load().Bad.Add(1)
 		return

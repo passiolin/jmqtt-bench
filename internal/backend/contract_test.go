@@ -1,11 +1,10 @@
 package backend
 
 // 数据面 JSON 契约测试 —— 与 broker 侧 KafkaClusterMessageFrameTest 对齐:
-//   - 上行: {"username","topic","timestamp","qos","payload"(base64),"node","clientid"}
-//   - 下行: {"topic","qos","payload"(base64)}, 零 header
+//   - 上行: {"username","topic","timestamp","qos","payload"(UTF-8 文本),"node","clientid"}
+//   - 下行: {"topic","qos","payload"(UTF-8 文本)}, 零 header
 
 import (
-	"bytes"
 	"encoding/json"
 	"testing"
 
@@ -13,13 +12,13 @@ import (
 )
 
 func TestDecodeUplinkJSON(t *testing.T) {
-	payload := []byte(`{"seq":7,"t0":42,"did":"d1"}`)
+	payload := `{"seq":7,"t0":42,"did":"d1"}` // UTF-8 文本信封
 	body, err := json.Marshal(map[string]any{
 		"username":  "u",
 		"topic":     "bench/d1/event/up",
 		"timestamp": 123,
 		"qos":       1,
-		"payload":   payload, // json.Marshal 将 []byte 编码为 base64
+		"payload":   payload, // string 字段: 设备信封 JSON 直接作为文本
 		"node":      "n1",
 		"clientid":  "d1",
 	})
@@ -34,7 +33,7 @@ func TestDecodeUplinkJSON(t *testing.T) {
 	if m.Topic != "bench/d1/event/up" {
 		t.Fatalf("topic = %q", m.Topic)
 	}
-	if !bytes.Equal(m.Payload, payload) {
+	if m.Payload != payload {
 		t.Fatalf("payload = %q, want %q", m.Payload, payload)
 	}
 
@@ -47,8 +46,9 @@ func TestDecodeUplinkJSON(t *testing.T) {
 }
 
 func TestDownlinkRecordJSON(t *testing.T) {
-	payload := []byte{0x00, 0x22, 0xFF} // 二进制也必须无损
-	rec := downlinkRecord("backend-commands", "d1/dev/service/down", "d1", payload)
+	// 真实信封形态: 含引号的 JSON 文本, 必须经转义无损往返
+	payload := `{"seq":7,"t0":42,"t1":99,"did":"d1","pad":"xx\"yy"}`
+	rec := downlinkRecord("backend-commands", "d1/dev/service/down", "d1", []byte(payload))
 
 	if rec.Topic != "backend-commands" {
 		t.Fatalf("record topic = %q", rec.Topic)
@@ -63,7 +63,7 @@ func TestDownlinkRecordJSON(t *testing.T) {
 	var got struct {
 		Topic   string `json:"topic"`
 		QoS     int    `json:"qos"`
-		Payload []byte `json:"payload"`
+		Payload string `json:"payload"`
 	}
 	if err := json.Unmarshal(rec.Value, &got); err != nil {
 		t.Fatalf("value 不是合法 JSON: %v", err)
@@ -74,7 +74,7 @@ func TestDownlinkRecordJSON(t *testing.T) {
 	if got.QoS != 1 {
 		t.Fatalf("qos = %d, want 1", got.QoS)
 	}
-	if !bytes.Equal(got.Payload, payload) {
-		t.Fatal("payload 必须经 base64 无损往返")
+	if got.Payload != payload {
+		t.Fatalf("payload 文本经转义往返无损: got %q, want %q", got.Payload, payload)
 	}
 }
